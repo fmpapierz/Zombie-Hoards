@@ -14,6 +14,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -27,7 +28,7 @@ import java.util.List;
  *   - Runs every server tick from the per-loader ServerTick event subscriber.
  *   - When the overworld day-time hits midnight (18000), rolls a 1-in-N chance
  *     (N from the {@code horde_spawner_chance} gamerule).
- *   - On hit, picks a random online overworld player and spawns 25–40 mobs in a ring
+ *   - On hit, picks a random online overworld player and spawns 100 mobs in a ring
  *     30–60 blocks away. Mix is 70% zombies, 10% husks, 10% drowned, 10% zombie
  *     villagers; ~20% of zombie variants are babies.
  *   - Tracks the last spawn day to avoid multiple rolls within the same midnight tick
@@ -39,15 +40,26 @@ import java.util.List;
  *   - 1  → every night
  *   - N  → 1-in-N nights
  *   default 20 (≈ once every Minecraft "month").
+ *
+ * Manual trigger via {@code /horde [count]} — see HordeHoardCommands.
  */
 public class HordeSpawnerProcedure {
 
+    /** Default horde size when spawned automatically at midnight or via /horde with no arg. */
+    public static final int DEFAULT_HORDE_SIZE = 100;
+
     /**
-     * Last day-index on which a spawn attempt was made for a given level. Keyed by
-     * level dimension hash to avoid cross-level interference. Single-server scope is
-     * fine because horde-spawn is a global single-decision-per-night mechanic.
+     * Last day-index on which a spawn attempt was made. Single-server scope is fine
+     * because horde-spawn is a global single-decision-per-night mechanic.
      */
     private static long lastAttemptDay = -1L;
+
+    /**
+     * Diagnostic: last game-time at which we logged a "tick alive" line. Used to gate
+     * the diagnostic log to once per ~10 in-game minutes (12000 ticks) so we can
+     * verify the per-loader server-tick wiring is actually firing without spamming.
+     */
+    private static long lastDiagnosticTick = Long.MIN_VALUE;
 
     public static void onServerTick(MinecraftServer server) {
         for (ServerLevel level : server.getAllLevels()) {
@@ -57,9 +69,25 @@ public class HordeSpawnerProcedure {
 
     private static void tickLevel(ServerLevel level) {
         // Overworld only — nether/end have no day-night cycle that would honor a
-        // "midnight" trigger meaningfully.
-        if (level.dimension() != Level.OVERWORLD) {
+        // "midnight" trigger meaningfully. Use .equals() not ==; ResourceKey identity
+        // isn't guaranteed across classloaders/dimensions of all loaders.
+        if (!level.dimension().equals(Level.OVERWORLD)) {
             return;
+        }
+
+        // Diagnostic heartbeat so we can confirm the per-loader server-tick wiring is
+        // actually dispatching to this method (suspected as the cause of "horde not
+        // spawning on Fabric"). Fires once per ~10 in-game minutes per overworld.
+        long gameTime = level.getGameTime();
+        if (gameTime - lastDiagnosticTick >= 12000L) {
+            lastDiagnosticTick = gameTime;
+            HordeHoardConstants.LOGGER.info(
+                    "[horde_spawner] heartbeat — game-time {}, day-time {}, day {}, players {}",
+                    gameTime,
+                    ((level.getOverworldClockTime() % 24000L) + 24000L) % 24000L,
+                    Math.floorDiv(level.getOverworldClockTime(), 24000L),
+                    level.players().size()
+            );
         }
 
         long dayTime = level.getOverworldClockTime();
@@ -75,11 +103,16 @@ public class HordeSpawnerProcedure {
         lastAttemptDay = currentDay;
 
         int chance = level.getGameRules().get(HordeHoardModGameRules.HORDE_SPAWNER_CHANCE);
+        HordeHoardConstants.LOGGER.info(
+                "[horde_spawner] Midnight reached on day {} (chance gamerule = {})",
+                currentDay, chance
+        );
         if (chance <= 0) {
             return;
         }
         RandomSource random = level.getRandom();
         if (chance > 1 && random.nextInt(chance) != 0) {
+            HordeHoardConstants.LOGGER.info("[horde_spawner] Roll missed, no spawn this night");
             return;
         }
 
@@ -89,39 +122,51 @@ public class HordeSpawnerProcedure {
         }
         ServerPlayer target = players.get(random.nextInt(players.size()));
 
-        spawnHorde(level, target, random);
+        spawnHordeAround(level, target, DEFAULT_HORDE_SIZE);
     }
 
-    private static void spawnHorde(ServerLevel level, ServerPlayer player, RandomSource random) {
-        int count = 25 + random.nextInt(16); // 25–40
-        double baseRadius = 30.0 + random.nextDouble() * 30.0; // 30–60
+    /**
+     * Spawns a horde of {@code count} mobs in a 30–60 block ring around {@code target}.
+     * Returns the number of mobs that successfully spawned (some may be skipped due
+     * to height-mismatch or chunk-load issues).
+     *
+     * Public so {@link com.warwa.hordehoard.command.HordeHoardCommands} can invoke
+     * it on demand from the {@code /horde} command.
+     */
+    public static int spawnHordeAround(ServerLevel level, ServerPlayer target, int count) {
+        RandomSource random = level.getRandom();
+        // Scale the ring radius with count so 100 mobs aren't bunched on top of each
+        // other. Roughly 1 mob per 2 blocks of arc on the inner ring.
+        double baseRadius = Math.max(30.0, Math.min(80.0, count * 0.4));
+        double radiusJitter = 10.0;
 
         HordeHoardConstants.LOGGER.info(
-                "[horde_spawner] Spawning horde of {} mobs around player {} at midnight (day {}, radius {})",
-                count, player.getName().getString(), Math.floorDiv(level.getOverworldClockTime(), 24000L),
+                "[horde_spawner] Spawning horde of {} mobs around {} at midnight (day {}, base radius {})",
+                count, target.getName().getString(),
+                Math.floorDiv(level.getOverworldClockTime(), 24000L),
                 String.format("%.1f", baseRadius)
         );
-        player.sendSystemMessage(
+        target.sendSystemMessage(
                 Component.literal("§cYou hear something stirring in the dark..."), true
         );
         // Distant ominous sfx; doesn't reveal the spawn location.
-        level.playSound(null, player.blockPosition(), SoundEvents.AMBIENT_CAVE.value(),
+        level.playSound(null, target.blockPosition(), SoundEvents.AMBIENT_CAVE.value(),
                 SoundSource.HOSTILE, 1.0F, 0.5F);
 
         int spawned = 0;
         for (int i = 0; i < count; i++) {
             double angle = random.nextDouble() * 2.0 * Math.PI;
-            double r = baseRadius + (random.nextDouble() * 10.0 - 5.0);
-            double x = player.getX() + r * Math.cos(angle);
-            double z = player.getZ() + r * Math.sin(angle);
+            double r = baseRadius + (random.nextDouble() * radiusJitter - radiusJitter / 2.0);
+            double x = target.getX() + r * Math.cos(angle);
+            double z = target.getZ() + r * Math.sin(angle);
 
             BlockPos surface = level.getHeightmapPos(
                     Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                     BlockPos.containing(x, 0, z)
             );
-            // Skip if the surface is far above or below the player's level (would put
+            // Skip if the surface is far above or below the target's level (would put
             // the mob in the sky or buried in a cave).
-            if (Math.abs(surface.getY() - player.blockPosition().getY()) > 32) {
+            if (Math.abs(surface.getY() - target.blockPosition().getY()) > 32) {
                 continue;
             }
 
@@ -135,6 +180,14 @@ public class HordeSpawnerProcedure {
             if (entity instanceof Zombie zombie && random.nextDouble() < 0.20) {
                 zombie.setBaby(true);
             }
+            // Force-aggro on the summoning player. Without this, mobs spawned 30-60
+            // blocks away wouldn't see the player (especially when the player is in
+            // creative — vanilla mobs ignore creative-mode players entirely). Without
+            // a target, HordeTickProcedure's grave-robber dig branch never fires
+            // because it requires Mob#getTarget() != null.
+            if (entity instanceof Mob mob) {
+                mob.setTarget(target);
+            }
             // A small spawn puff so attentive players see arrivals at their edge of
             // perception.
             level.sendParticles(ParticleTypes.LARGE_SMOKE,
@@ -146,6 +199,7 @@ public class HordeSpawnerProcedure {
                 "[horde_spawner] Successfully placed {}/{} mobs (some skipped due to height/load)",
                 spawned, count
         );
+        return spawned;
     }
 
     private static EntityType<?> pickMobType(RandomSource random) {

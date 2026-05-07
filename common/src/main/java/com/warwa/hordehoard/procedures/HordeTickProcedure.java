@@ -77,6 +77,20 @@ public class HordeTickProcedure {
             if (!(entity instanceof LivingEntity _livEnt1 && _livEnt1.isBaby()) && entity.getType().builtInRegistryHolder().is(TagKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath(HordeHoardConstants.MOD_ID, "horde_grave_robbers")))) {
                 if ((world.getBlockState(BlockPos.containing(x, y - 1, z))).is(TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(HordeHoardConstants.MOD_ID, "hidden_zombie_blocks"))) && !((entity instanceof Mob _mobEnt ? (Entity) _mobEnt.getTarget() : null) == null)
                         && serverLevel.getGameRules().get(HordeHoardModGameRules.HORDEMULTIPLYING)) {
+                    // Diagnostic: fires once every ~10s per qualifying entity, staggered
+                    // by entity id so a 100-mob horde produces a steady stream rather than
+                    // 100 lines on the same tick. If you spawn /horde and see no
+                    // [horde_dig conditions met] lines within 10s, the conditions aren't
+                    // firing (target/tag/block/gamerule check is failing upstream).
+                    if ((serverLevel.getGameTime() + entity.getId()) % 200L == 0L) {
+                        HordeHoardConstants.LOGGER.info(
+                                "[horde_dig conditions met] {} #{} on {} at {} {} {}",
+                                BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()),
+                                entity.getId(),
+                                BuiltInRegistries.BLOCK.getKey(world.getBlockState(BlockPos.containing(x, y - 1, z)).getBlock()),
+                                (int) x, (int) y, (int) z
+                        );
+                    }
                     if (entity instanceof LivingEntity _livEnt8 && _livEnt8.hasEffect(HordeHoardModMobEffects.THINKING)) {
                         if ((entity instanceof LivingEntity _livEnt && _livEnt.hasEffect(HordeHoardModMobEffects.THINKING) ? _livEnt.getEffect(HordeHoardModMobEffects.THINKING).getDuration() : 0) % 20 == 0
                                 && !((entity instanceof LivingEntity _livEnt && _livEnt.hasEffect(HordeHoardModMobEffects.THINKING) ? _livEnt.getEffect(HordeHoardModMobEffects.THINKING).getDuration() : 0) == 0)) {

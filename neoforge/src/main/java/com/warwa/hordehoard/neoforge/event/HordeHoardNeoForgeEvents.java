@@ -2,6 +2,7 @@ package com.warwa.hordehoard.neoforge.event;
 
 import com.warwa.hordehoard.HordeHoardConstants;
 import com.warwa.hordehoard.HordeHoardWorkQueue;
+import com.warwa.hordehoard.command.HordeHoardCommands;
 import com.warwa.hordehoard.procedures.HordeSpawnerProcedure;
 import com.warwa.hordehoard.procedures.HordeStopMultiplyingProcedure;
 import com.warwa.hordehoard.procedures.HordeTickProcedure;
@@ -18,6 +19,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -96,5 +98,10 @@ public final class HordeHoardNeoForgeEvents {
     public static void onServerTick(ServerTickEvent.Post event) {
         HordeHoardWorkQueue.onServerTickEnd();
         HordeSpawnerProcedure.onServerTick(event.getServer());
+    }
+
+    @SubscribeEvent
+    public static void onRegisterCommands(RegisterCommandsEvent event) {
+        HordeHoardCommands.register(event.getDispatcher());
     }
 }
