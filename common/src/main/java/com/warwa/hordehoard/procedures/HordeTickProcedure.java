@@ -3,6 +3,7 @@ package com.warwa.hordehoard.procedures;
 import com.warwa.hordehoard.HordeHoardConstants;
 import com.warwa.hordehoard.init.HordeHoardModGameRules;
 import com.warwa.hordehoard.init.HordeHoardModMobEffects;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -88,6 +89,11 @@ public class HordeTickProcedure {
                                 Entity entityToSpawn = EntityType.ZOMBIE.spawn(_level, BlockPos.containing(x, y - 1, z), EntitySpawnReason.MOB_SUMMONED);
                                 if (entityToSpawn != null) {
                                     entityToSpawn.setDeltaMovement(0, 0, 0);
+                                    HordeHoardConstants.LOGGER.info(
+                                            "[horde_dig] reinforcement zombie spawned at {} {} {} (parent={})",
+                                            (int) x, (int) (y - 1), (int) z,
+                                            BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType())
+                                    );
                                 }
                             }
                             if (world instanceof Level _level) {
@@ -101,6 +107,11 @@ public class HordeTickProcedure {
                         skipthistick = true;
                         entity.makeStuckInBlock(Blocks.AIR.defaultBlockState(), new Vec3(0.25, 0.05, 0.25));
                     } else if (Math.random() < 0.0008) {
+                        HordeHoardConstants.LOGGER.info(
+                                "[horde_dig] {} starting THINKING dig cycle at {} {} {}",
+                                BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()),
+                                (int) x, (int) y, (int) z
+                        );
                         if (entity instanceof LivingEntity _entity)
                             _entity.removeEffect(MobEffects.SPEED);
                         if (entity instanceof LivingEntity _entity)

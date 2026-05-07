@@ -5,6 +5,7 @@ import com.warwa.hordehoard.HordeHoardWorkQueue;
 import com.warwa.hordehoard.init.HordeHoardModGameRules;
 import com.warwa.hordehoard.init.HordeHoardModMobEffects;
 import com.warwa.hordehoard.platform.Services;
+import com.warwa.hordehoard.procedures.HordeSpawnerProcedure;
 import com.warwa.hordehoard.procedures.HordeStopMultiplyingProcedure;
 import com.warwa.hordehoard.procedures.IntelligentDashAwayProcedure;
 import com.warwa.hordehoard.procedures.IntelligentSpawnsProcedure;
@@ -38,9 +39,12 @@ public class HordeHoardModFabric implements ModInitializer {
         ServerLevelEvents.LOAD.register((server, world) ->
                 TeamMakerProcedure.execute(world));
 
-        // TickEvent.ServerTickEvent equivalent
-        ServerTickEvents.END_SERVER_TICK.register(server ->
-                HordeHoardWorkQueue.onServerTickEnd());
+        // TickEvent.ServerTickEvent equivalent — drains the work queue and runs the
+        // midnight horde-spawner check.
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            HordeHoardWorkQueue.onServerTickEnd();
+            HordeSpawnerProcedure.onServerTick(server);
+        });
 
         // LivingTickEvent and LivingAttackEvent are dispatched from LivingEntityMixin.
         // See: src/main/java/com/warwa/hordehoard/fabric/mixin/LivingEntityMixin.java

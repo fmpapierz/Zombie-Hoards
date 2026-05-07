@@ -2,6 +2,7 @@ package com.warwa.hordehoard.neoforge.event;
 
 import com.warwa.hordehoard.HordeHoardConstants;
 import com.warwa.hordehoard.HordeHoardWorkQueue;
+import com.warwa.hordehoard.procedures.HordeSpawnerProcedure;
 import com.warwa.hordehoard.procedures.HordeStopMultiplyingProcedure;
 import com.warwa.hordehoard.procedures.HordeTickProcedure;
 import com.warwa.hordehoard.procedures.IntelligentDashAwayProcedure;
@@ -94,5 +95,6 @@ public final class HordeHoardNeoForgeEvents {
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
         HordeHoardWorkQueue.onServerTickEnd();
+        HordeSpawnerProcedure.onServerTick(event.getServer());
     }
 }

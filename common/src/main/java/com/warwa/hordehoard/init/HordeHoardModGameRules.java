@@ -29,16 +29,24 @@ import net.minecraft.world.level.gamerules.GameRuleCategory;
  * 4) IRONGOLEMREGENPOWER min set to 0 — source's IntegerValue.create(4) defaulted min
  *    to Integer.MIN_VALUE, but 0 is the practical floor (the procedure already guards
  *    `< 1` to skip regen, so values < 1 mean "off").
+ *
+ * NEW (post-port, beyond the original mod):
+ * 5) HORDE_SPAWNER_CHANCE — 1-in-N nightly chance (at midnight) to spawn a giant
+ *    horde of zombie-tribe mobs around a random player in the overworld. 0 disables;
+ *    1 means every night; default 20 ≈ once every 20 in-game nights. See
+ *    HordeSpawnerProcedure for the spawn logic.
  */
 public class HordeHoardModGameRules {
 
     public static GameRule<Boolean> HORDESTACKING;
     public static GameRule<Boolean> HORDEMULTIPLYING;
     public static GameRule<Integer> IRONGOLEMREGENPOWER;
+    public static GameRule<Integer> HORDE_SPAWNER_CHANCE;
 
     public static void register() {
         HORDESTACKING = Services.PLATFORM.registerBooleanGameRule("horde_stacking", GameRuleCategory.MOBS, true);
         HORDEMULTIPLYING = Services.PLATFORM.registerBooleanGameRule("horde_multiplying", GameRuleCategory.MOBS, true);
         IRONGOLEMREGENPOWER = Services.PLATFORM.registerIntegerGameRule("iron_golem_regen_power", GameRuleCategory.MOBS, 4, 0);
+        HORDE_SPAWNER_CHANCE = Services.PLATFORM.registerIntegerGameRule("horde_spawner_chance", GameRuleCategory.MOBS, 20, 0);
     }
 }
