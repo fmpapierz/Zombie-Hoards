@@ -18,6 +18,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 
@@ -197,6 +198,78 @@ public class HordeSpawnerProcedure {
 
         HordeHoardConstants.LOGGER.info(
                 "[horde_spawner] Successfully placed {}/{} mobs (some skipped due to height/load)",
+                spawned, count
+        );
+        return spawned;
+    }
+
+    /**
+     * Spawns a horde of {@code count} mobs in a tight clump (~3 block radius) about
+     * 12 blocks ahead of where the target player is looking, instead of a ring.
+     * The whole 100-mob mass arrives bunched up and rushes the player from one
+     * direction — useful for testing and for "you didn't watch your back" moments.
+     *
+     * Returns the number of mobs successfully spawned.
+     */
+    public static int spawnHordeClump(ServerLevel level, ServerPlayer target, int count) {
+        RandomSource random = level.getRandom();
+        // Project from the player's horizontal look direction so the user can aim.
+        Vec3 look = target.getLookAngle();
+        // Flatten to horizontal plane in case the player is looking up/down.
+        double horizLen = Math.sqrt(look.x * look.x + look.z * look.z);
+        double dirX = horizLen > 1e-4 ? look.x / horizLen : 0.0;
+        double dirZ = horizLen > 1e-4 ? look.z / horizLen : 1.0;
+        double centerX = target.getX() + dirX * 12.0;
+        double centerZ = target.getZ() + dirZ * 12.0;
+        double clumpRadius = 3.0;
+
+        HordeHoardConstants.LOGGER.info(
+                "[horde_spawner] Spawning clump of {} mobs ~12 blocks in front of {} (looking yaw {})",
+                count, target.getName().getString(),
+                String.format("%.1f", target.getYRot())
+        );
+        target.sendSystemMessage(
+                Component.literal("§cThe ground churns ahead of you..."), true
+        );
+        level.playSound(null, target.blockPosition(), SoundEvents.AMBIENT_CAVE.value(),
+                SoundSource.HOSTILE, 1.0F, 0.5F);
+
+        int spawned = 0;
+        for (int i = 0; i < count; i++) {
+            // Uniform sample in disk for a natural-looking clump.
+            double angle = random.nextDouble() * 2.0 * Math.PI;
+            double r = clumpRadius * Math.sqrt(random.nextDouble());
+            double x = centerX + r * Math.cos(angle);
+            double z = centerZ + r * Math.sin(angle);
+
+            BlockPos surface = level.getHeightmapPos(
+                    Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    BlockPos.containing(x, 0, z)
+            );
+            if (Math.abs(surface.getY() - target.blockPosition().getY()) > 32) {
+                continue;
+            }
+
+            EntityType<?> type = pickMobType(random);
+            Entity entity = type.spawn(level, surface, EntitySpawnReason.MOB_SUMMONED);
+            if (entity == null) {
+                continue;
+            }
+            spawned++;
+
+            if (entity instanceof Zombie zombie && random.nextDouble() < 0.20) {
+                zombie.setBaby(true);
+            }
+            if (entity instanceof Mob mob) {
+                mob.setTarget(target);
+            }
+            level.sendParticles(ParticleTypes.LARGE_SMOKE,
+                    entity.getX(), entity.getY() + 0.5, entity.getZ(),
+                    6, 0.3, 0.3, 0.3, 0.02);
+        }
+
+        HordeHoardConstants.LOGGER.info(
+                "[horde_spawner] Successfully placed {}/{} clump mobs (some skipped due to height/load)",
                 spawned, count
         );
         return spawned;

@@ -21,15 +21,23 @@ import java.util.Collection;
  *
  * Both callers route to {@link #register(CommandDispatcher)}.
  *
- *   /horde                     Spawn a horde of {@link HordeSpawnerProcedure#DEFAULT_HORDE_SIZE}
- *                              mobs around the executing player.
- *   /horde <count>             Spawn {count} mobs (1..1000) around the executing player.
- *   /horde at <player>         Spawn a default-size horde around the given player.
- *   /horde at <player> <count> Spawn {count} mobs around the given player.
+ * Ring (default — 30-80 block ring around the player):
+ *   /horde                            100 mobs around self
+ *   /horde <count>                    N mobs around self (1-1000)
+ *   /horde at <player>                100 mobs around target(s)
+ *   /horde at <player> <count>        N mobs around target(s)
  *
- * Op level 2 required (consistent with /summon).
+ * Clump (single tight cluster ~12 blocks ahead of where you're looking):
+ *   /horde clump                      100 mobs in a 3-block clump
+ *   /horde clump <count>              N mobs in a clump
+ *   /horde clump at <player>          100 mobs in a clump in front of target(s)
+ *   /horde clump at <player> <count>  N mobs in a clump in front of target(s)
+ *
+ * Op level 2 (gamemasters) required, consistent with /summon.
  */
 public final class HordeHoardCommands {
+
+    private enum Shape { RING, CLUMP }
 
     private HordeHoardCommands() {
     }
@@ -38,41 +46,56 @@ public final class HordeHoardCommands {
         dispatcher.register(
                 Commands.literal("horde")
                         .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                        .executes(ctx -> spawnAtSelf(ctx, HordeSpawnerProcedure.DEFAULT_HORDE_SIZE))
+                        // /horde [count] [at <player> [count]]
+                        .executes(ctx -> spawnAtSelf(ctx, HordeSpawnerProcedure.DEFAULT_HORDE_SIZE, Shape.RING))
                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 1000))
-                                .executes(ctx -> spawnAtSelf(ctx, IntegerArgumentType.getInteger(ctx, "count"))))
+                                .executes(ctx -> spawnAtSelf(ctx, IntegerArgumentType.getInteger(ctx, "count"), Shape.RING)))
                         .then(Commands.literal("at")
                                 .then(Commands.argument("targets", EntityArgument.players())
-                                        .executes(ctx -> spawnAtTargets(ctx, HordeSpawnerProcedure.DEFAULT_HORDE_SIZE))
+                                        .executes(ctx -> spawnAtTargets(ctx, HordeSpawnerProcedure.DEFAULT_HORDE_SIZE, Shape.RING))
                                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 1000))
-                                                .executes(ctx -> spawnAtTargets(ctx, IntegerArgumentType.getInteger(ctx, "count"))))))
+                                                .executes(ctx -> spawnAtTargets(ctx, IntegerArgumentType.getInteger(ctx, "count"), Shape.RING)))))
+                        // /horde clump [count] [at <player> [count]]
+                        .then(Commands.literal("clump")
+                                .executes(ctx -> spawnAtSelf(ctx, HordeSpawnerProcedure.DEFAULT_HORDE_SIZE, Shape.CLUMP))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 1000))
+                                        .executes(ctx -> spawnAtSelf(ctx, IntegerArgumentType.getInteger(ctx, "count"), Shape.CLUMP)))
+                                .then(Commands.literal("at")
+                                        .then(Commands.argument("targets", EntityArgument.players())
+                                                .executes(ctx -> spawnAtTargets(ctx, HordeSpawnerProcedure.DEFAULT_HORDE_SIZE, Shape.CLUMP))
+                                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 1000))
+                                                        .executes(ctx -> spawnAtTargets(ctx, IntegerArgumentType.getInteger(ctx, "count"), Shape.CLUMP))))))
         );
     }
 
-    private static int spawnAtSelf(CommandContext<CommandSourceStack> ctx, int count) {
+    private static int spawnAtSelf(CommandContext<CommandSourceStack> ctx, int count, Shape shape) {
         try {
             ServerPlayer player = ctx.getSource().getPlayerOrException();
-            return spawnFor(ctx, player, count);
+            return spawnFor(ctx, player, count, shape);
         } catch (CommandSyntaxException e) {
             ctx.getSource().sendFailure(Component.literal("/horde must be executed by a player (or use /horde at <player>)"));
             return 0;
         }
     }
 
-    private static int spawnAtTargets(CommandContext<CommandSourceStack> ctx, int count) throws CommandSyntaxException {
+    private static int spawnAtTargets(CommandContext<CommandSourceStack> ctx, int count, Shape shape) throws CommandSyntaxException {
         Collection<ServerPlayer> targets = EntityArgument.getPlayers(ctx, "targets");
         int total = 0;
         for (ServerPlayer target : targets) {
-            total += spawnFor(ctx, target, count);
+            total += spawnFor(ctx, target, count, shape);
         }
         return total;
     }
 
-    private static int spawnFor(CommandContext<CommandSourceStack> ctx, ServerPlayer target, int count) {
+    private static int spawnFor(CommandContext<CommandSourceStack> ctx, ServerPlayer target, int count, Shape shape) {
         ServerLevel level = target.level();
-        int spawned = HordeSpawnerProcedure.spawnHordeAround(level, target, count);
+        int spawned = switch (shape) {
+            case RING -> HordeSpawnerProcedure.spawnHordeAround(level, target, count);
+            case CLUMP -> HordeSpawnerProcedure.spawnHordeClump(level, target, count);
+        };
+        String shapeName = shape == Shape.CLUMP ? "clump" : "ring";
         ctx.getSource().sendSuccess(
-                () -> Component.literal("Spawned horde of " + spawned + " mobs around " + target.getName().getString()),
+                () -> Component.literal("Spawned " + shapeName + " of " + spawned + " mobs around " + target.getName().getString()),
                 true
         );
         return spawned;
