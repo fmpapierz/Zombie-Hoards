@@ -1,0 +1,8 @@
+accessWidener	v2	official
+
+# Widen access on GameRules.registerBoolean / registerInteger so the mod can register
+# its custom server-side game rules. These are private in vanilla 26.1.2 — only used
+# during GameRules.java's static init for the vanilla rule set — but the underlying
+# behavior works for mod-defined rules too. (Equivalent of the NeoForge AT.)
+accessible	method	net/minecraft/world/level/gamerules/GameRules	registerBoolean	(Ljava/lang/String;Lnet/minecraft/world/level/gamerules/GameRuleCategory;Z)Lnet/minecraft/world/level/gamerules/GameRule;
+accessible	method	net/minecraft/world/level/gamerules/GameRules	registerInteger	(Ljava/lang/String;Lnet/minecraft/world/level/gamerules/GameRuleCategory;II)Lnet/minecraft/world/level/gamerules/GameRule;
