@@ -123,7 +123,11 @@ public class HordeSpawnerProcedure {
         }
         ServerPlayer target = players.get(random.nextInt(players.size()));
 
-        spawnHordeAround(level, target, DEFAULT_HORDE_SIZE);
+        // Natural midnight spawn uses clump shape (per user preference) but with a
+        // random ambush direction rather than the player's look direction — at
+        // midnight the player isn't aiming at anything, so "from somewhere in the
+        // dark" reads better than "centered on the chest you happen to be facing."
+        spawnHordeClumpAmbush(level, target, DEFAULT_HORDE_SIZE);
     }
 
     /**
@@ -205,23 +209,17 @@ public class HordeSpawnerProcedure {
 
     /**
      * Spawns a horde of {@code count} mobs in a tight clump (~3 block radius) about
-     * 12 blocks ahead of where the target player is looking, instead of a ring.
-     * The whole 100-mob mass arrives bunched up and rushes the player from one
-     * direction — useful for testing and for "you didn't watch your back" moments.
-     *
-     * Returns the number of mobs successfully spawned.
+     * 12 blocks ahead of where the target player is looking. The /horde clump entry
+     * point — used when the player is actively aiming the spawn.
      */
     public static int spawnHordeClump(ServerLevel level, ServerPlayer target, int count) {
-        RandomSource random = level.getRandom();
         // Project from the player's horizontal look direction so the user can aim.
         Vec3 look = target.getLookAngle();
-        // Flatten to horizontal plane in case the player is looking up/down.
         double horizLen = Math.sqrt(look.x * look.x + look.z * look.z);
         double dirX = horizLen > 1e-4 ? look.x / horizLen : 0.0;
         double dirZ = horizLen > 1e-4 ? look.z / horizLen : 1.0;
         double centerX = target.getX() + dirX * 12.0;
         double centerZ = target.getZ() + dirZ * 12.0;
-        double clumpRadius = 3.0;
 
         HordeHoardConstants.LOGGER.info(
                 "[horde_spawner] Spawning clump of {} mobs ~12 blocks in front of {} (looking yaw {})",
@@ -231,6 +229,45 @@ public class HordeSpawnerProcedure {
         target.sendSystemMessage(
                 Component.literal("§cThe ground churns ahead of you..."), true
         );
+        return spawnClumpAt(level, target, count, centerX, centerZ);
+    }
+
+    /**
+     * Spawns a horde of {@code count} mobs in a tight clump 18-25 blocks away from
+     * the target player in a uniformly-random horizontal direction. Used by the
+     * automatic midnight spawner — at midnight the player isn't aiming anywhere
+     * specific, so a random ambush direction reads more naturally than projecting
+     * from their look angle (which might be aimed at a chest, the sky, etc.).
+     */
+    public static int spawnHordeClumpAmbush(ServerLevel level, ServerPlayer target, int count) {
+        RandomSource random = level.getRandom();
+        double angle = random.nextDouble() * 2.0 * Math.PI;
+        double distance = 18.0 + random.nextDouble() * 7.0; // 18-25 blocks
+        double centerX = target.getX() + Math.cos(angle) * distance;
+        double centerZ = target.getZ() + Math.sin(angle) * distance;
+
+        HordeHoardConstants.LOGGER.info(
+                "[horde_spawner] Spawning ambush clump of {} mobs around {} (day {}, distance {})",
+                count, target.getName().getString(),
+                Math.floorDiv(level.getOverworldClockTime(), 24000L),
+                String.format("%.1f", distance)
+        );
+        target.sendSystemMessage(
+                Component.literal("§cYou hear something stirring in the dark..."), true
+        );
+        return spawnClumpAt(level, target, count, centerX, centerZ);
+    }
+
+    /**
+     * Shared spawn loop for the clump variants. Picks {@code count} positions
+     * uniformly inside a 3-block disc around (centerX, centerZ), heightmap-snaps
+     * each to the surface, and spawns a mob with force-target on {@code target}.
+     */
+    private static int spawnClumpAt(ServerLevel level, ServerPlayer target, int count,
+                                    double centerX, double centerZ) {
+        RandomSource random = level.getRandom();
+        double clumpRadius = 3.0;
+
         level.playSound(null, target.blockPosition(), SoundEvents.AMBIENT_CAVE.value(),
                 SoundSource.HOSTILE, 1.0F, 0.5F);
 
